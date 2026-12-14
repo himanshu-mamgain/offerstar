@@ -70,7 +70,9 @@ offerstar board login <supabase-url> <publishable-key>
 offerstar board sync
 ```
 
-The login is saved in `board.json` in your Offerstar folder. Each user can read and write only their own rows. No secret key is used.
+The login is saved in `board.json` in your Offerstar folder. No secret key is used.
+
+Jobs are shared: a job your Offerstar finds goes on every member's board, and `board sync` pulls in the jobs other members found (through the same posting guard as a scan), so your own profile scores them. Your score, gaps, tailored resumes, application stage and marks stay private to you, and nothing shows who found a job or who applied.
 
 ## Development
 

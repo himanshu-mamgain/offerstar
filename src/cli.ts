@@ -942,11 +942,11 @@ board
 
 board
   .command('sync')
-  .description('Upload your jobs and checked tailored resumes under your own account')
+  .description("Share your jobs with the board's members, upload your scores and checked tailored resumes privately, and pull in jobs other members found")
   .option('--json', 'print machine-readable output')
   .action(async (opts: { json?: boolean }) => {
     const result = await syncBoard(resolvePaths());
-    console.log(opts.json ? JSON.stringify(result) : `Synced ${result.jobs} jobs and ${result.resumes} tailored resumes.`);
+    console.log(opts.json ? JSON.stringify(result) : `Shared ${result.jobs} jobs, uploaded ${result.resumes} tailored resumes, and pulled in ${result.pulled} new jobs from other members.`);
   });
 
 board
