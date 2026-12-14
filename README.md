@@ -50,6 +50,7 @@ Both scripts verify the download against the release's `checksums.txt`. Once the
 /offerstar:setup                 # role, contact details and your evidence profile
 /offerstar:plan                  # scan your companies and rank the jobs
 /offerstar:apply <jobId>         # a tailored, evidence-grounded draft for your approval
+/offerstar:sync                  # rank, tailor your top 5 and send them to your dashboard
 /offerstar:pack naukri           # portal profile text: naukri, linkedin or workday
 /offerstar:retro                 # weekly: what gets calls, proposed changes, interview prep
 ```
@@ -59,6 +60,17 @@ Both scripts verify the download against the release's `checksums.txt`. Once the
 Offerstar learns from your own results which jobs, channels, posting ages and resume angles get you calls. It only proposes: `offerstar learn propose` works out the numbers and writes them to `~/.offerstar/learnings.md`, and you adopt each change yourself with `offerstar learn approve`. A group needs 10 applications before it is acted on, every rate comes with a likely range, and nothing ever changes the facts in your profile. Adopted lessons show up in `offerstar plan` as "learned:" lines with their evidence.
 
 Claude drafts; the CLI refuses any bullet, number, skill or screening answer the evidence blocks don't support; you approve each application yourself in your own terminal with `offerstar apply approve <jobId>`, then submit it.
+
+## Dashboard (optional)
+
+[offerstar-board](https://github.com/himanshu-mamgain/offerstar-board) shows your jobs and tailored resumes on a web page. Sign in once from your own terminal, then sync:
+
+```
+offerstar board login <supabase-url> <publishable-key>
+offerstar board sync
+```
+
+The login is saved in `board.json` in your Offerstar folder. Each user can read and write only their own rows. No secret key is used.
 
 ## Development
 
