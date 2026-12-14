@@ -7,6 +7,8 @@ import { Readable } from 'node:stream';
 import { Command } from 'commander';
 import { z } from 'zod';
 import pkg from '../package.json' with { type: 'json' };
+import { CALLBACK_URL, login as boardLogin, logout as boardLogout } from './board/auth.ts';
+import { syncBoard } from './board/sync.ts';
 import { approveApplication, NeedsApproval, prepareApply, renderApplication, type ApprovalView } from './apply/application.ts';
 import { DraftSchema } from './apply/draft.ts';
 import { applicationStatus, insights, rateJob, recordOutcome, STAGES, type Stage } from './track/tracker.ts';
@@ -926,6 +928,33 @@ program
     const report = await runDoctor(resolvePaths());
     console.log(opts.json ? JSON.stringify(report) : formatDoctor(report));
     if (!report.ok) process.exitCode = 1;
+  });
+
+const board = program.command('board').description('The optional web dashboard for your jobs and tailored resumes');
+
+board
+  .command('login <url> <key>')
+  .description(`Sign in with GitHub (the dashboard's Supabase project must allow ${CALLBACK_URL})`)
+  .action(async (url: string, key: string) => {
+    await boardLogin(resolvePaths(), url, key);
+    console.log('Signed in. Next: offerstar board sync');
+  });
+
+board
+  .command('sync')
+  .description('Upload your jobs and checked tailored resumes under your own account')
+  .option('--json', 'print machine-readable output')
+  .action(async (opts: { json?: boolean }) => {
+    const result = await syncBoard(resolvePaths());
+    console.log(opts.json ? JSON.stringify(result) : `Synced ${result.jobs} jobs and ${result.resumes} tailored resumes.`);
+  });
+
+board
+  .command('logout')
+  .description('Forget the dashboard sign-in on this laptop')
+  .action(async () => {
+    await boardLogout(resolvePaths());
+    console.log('Signed out.');
   });
 
 try {

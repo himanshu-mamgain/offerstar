@@ -15,6 +15,8 @@ export interface Paths {
   home: string;
   config: string;
   env: string;
+  // The dashboard sign-in tokens.
+  board: string;
   profile: string;
   db: string;
   applications: string;
@@ -31,6 +33,7 @@ export function resolvePaths(home = process.env.OFFERSTAR_HOME || join(homedir()
     home,
     config: join(home, 'config.yaml'),
     env: join(home, '.env'),
+    board: join(home, 'board.json'),
     profile: join(home, 'profile'),
     db: join(home, 'offerstar.db'),
     applications: join(home, 'applications'),
