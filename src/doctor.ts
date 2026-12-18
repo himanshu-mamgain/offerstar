@@ -7,6 +7,7 @@ import type { Paths } from './paths.ts';
 import { loadProfile } from './profile.ts';
 import { localTypst, TYPST_VERSION, typstVersion } from './resume/typst.ts';
 import { isInstalled, NOPERI_COMMIT, readEnv } from './naukri/addon.ts';
+import { addonDir as instahyreDir, isInstalled as instahyreInstalled, PLAYWRIGHT_VERSION } from './instahyre/addon.ts';
 import { isOwnerOnly } from './secure.ts';
 
 export type Status = 'ok' | 'warn' | 'fail' | 'skip';
@@ -127,10 +128,19 @@ async function checkNaukri(paths: Paths): Promise<Check> {
   return { id: 'naukri', status: 'ok', detail: `installed, NopeRi ${NOPERI_COMMIT.slice(0, 7)}` };
 }
 
+async function checkInstahyre(paths: Paths): Promise<Check> {
+  const config = await loadConfig(paths.config).catch(() => undefined);
+  if (!config?.instahyre.enabled) return { id: 'instahyre', status: 'skip', detail: 'add-on not enabled (optional)' };
+  if (!instahyreInstalled(paths)) return { id: 'instahyre', status: 'fail', detail: 'enabled in config.yaml but not installed', fix: 'run offerstar setup instahyre' };
+  if (!existsSync(instahyreDir(paths).session)) return { id: 'instahyre', status: 'fail', detail: 'never signed in', fix: 'run offerstar instahyre login' };
+  const mode = config.instahyre.autoApply ? `auto-apply on, up to ${config.instahyre.dailyLimit} a day at score ${config.instahyre.minScore}+` : 'auto-apply off';
+  return { id: 'instahyre', status: 'ok', detail: `installed, playwright-core ${PLAYWRIGHT_VERSION}, ${mode}` };
+}
+
 export async function runDoctor(paths: Paths): Promise<DoctorReport> {
   const checks: Check[] = [checkNode(), await checkHome(paths)];
   if (checks[1]!.status === 'ok') {
-    checks.push(await checkConfig(paths), await checkProfile(paths), checkDatabase(paths), await checkSecrets(paths), await checkNaukri(paths));
+    checks.push(await checkConfig(paths), await checkProfile(paths), checkDatabase(paths), await checkSecrets(paths), await checkNaukri(paths), await checkInstahyre(paths));
   }
   checks.push(
     checkTool('claude', 'claude', {

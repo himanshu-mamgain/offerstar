@@ -101,7 +101,7 @@ npm run offerstar -- outcome <id> interview --round "technical 1" --question "..
 npm run offerstar -- rate <id> good|bad
 npm run offerstar -- insights               # call rates by channel, role match, resume variant, with ranges
 npm run offerstar -- track                  # marks 21-day silences as no reply, syncs Naukri statuses
-npm run offerstar -- schedule               # scan, track and the Naukri refresh every morning
+npm run offerstar -- schedule               # every morning: scan, track, Naukri refresh, Instahyre applying, then scores and the dashboard sync
 npm run offerstar -- learn propose          # what your results say; updates learnings.md
 npm run offerstar -- learn approve          # adopt the proposals you agree with (at a terminal)
 npm run offerstar -- learn angles backend payments   # compare two truthful resume angles
@@ -126,6 +126,23 @@ npm run offerstar -- doctor                 # checks the install and the Offerst
 npm run typecheck
 npm test
 ```
+
+### Instahyre add-on (optional)
+
+Instahyre has no public API, and its terms may forbid automated use, so this is opt-in, for your own account, at low volume, from your own laptop. `setup instahyre` installs a pinned `playwright-core` into the add-on folder; it drives the Chrome already on your laptop (or Edge, with `instahyre.browser: msedge`). You sign in yourself in a normal window, and Offerstar keeps only that browser profile, never your password. Every request then runs inside the Instahyre page, exactly as the site sends it: same cookies, same CSRF header, same browser, so Cloudflare sees the browser you signed in with.
+
+```sh
+npm run offerstar -- setup instahyre
+npm run offerstar -- instahyre login           # sign in in the window that opens; enables the add-on
+npm run offerstar -- instahyre search          # your matching jobs, by location; scan also does this
+npm run offerstar -- instahyre apply           # lists the strong matches it would mark Interested
+npm run offerstar -- instahyre apply --yes     # marks them Interested, up to instahyre.dailyLimit a day
+npm run offerstar -- instahyre probe           # prints the response shapes (keys and types only)
+```
+
+Applying on its own happens only with `instahyre.autoApply: true` in `config.yaml`; then the daily run marks Interested every Instahyre job that scores `instahyre.minScore` (default 75) or more, has no deal-breaker or posting-guard flag, and asks for no more than `instahyre.maxExperienceMin` years (default 5), best first, up to `instahyre.dailyLimit` (default 15) a day with 30-90 seconds between them. Each one is recorded as an application with channel `instahyre`, so `status`, `insights` and the learning loop count it. Two refusals in a row stop the run, and an expired sign-in stops it with a note in `logs/daily.log`: run `instahyre login` again.
+
+Instahyre does not document its responses, so the field mapping in `src/instahyre/instahyre.ts` reads each field from a list of likely names. If a search says it could not read the list, run `instahyre probe` and adjust the names there.
 
 ### LinkedIn search (optional)
 

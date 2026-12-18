@@ -49,6 +49,26 @@ export const ConfigSchema = z.object({
       maxPostingsPerRun: z.number().int().min(1).max(40).default(20),
     })
     .default({ enabled: false, searches: [], resultsPerSearch: 10, maxPostingsPerRun: 20 }),
+  // The optional Instahyre add-on. It drives your own Chrome, signed in by
+  // you, and calls the same requests the Instahyre site makes. Searching is
+  // low volume; marking jobs "Interested" happens only with autoApply on,
+  // and then only for strong matches, a few a day.
+  instahyre: z
+    .object({
+      enabled: z.boolean().default(false),
+      // Instahyre's own location names; empty means the top-level locations.
+      locations: z.array(z.string().min(1)).max(5, 'keep it to five locations or fewer').default([]),
+      pagesPerLocation: z.number().int().min(1).max(3).default(2),
+      maxDetailsPerRun: z.number().int().min(1).max(60).default(30),
+      autoApply: z.boolean().default(false),
+      minScore: z.number().int().min(50).max(100).default(75),
+      dailyLimit: z.number().int().min(1).max(30).default(15),
+      // Jobs whose minimum experience is above this are never applied to.
+      maxExperienceMin: z.number().nonnegative().default(5),
+      browser: z.enum(['chrome', 'msedge', 'chromium']).default('chrome'),
+      headless: z.boolean().default(true),
+    })
+    .default({ enabled: false, locations: [], pagesPerLocation: 2, maxDetailsPerRun: 30, autoApply: false, minScore: 75, dailyLimit: 15, maxExperienceMin: 5, browser: 'chrome', headless: true }),
   schedule: z
     .object({ morning: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM') })
     .default({ morning: '08:30' }),
