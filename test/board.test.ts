@@ -30,7 +30,17 @@ test('signs in, refreshes, and uploads jobs and resumes as that user', async () 
         // The first token is already expired, to force a refresh.
         return res.end(JSON.stringify({ access_token: refresh ? 'new' : 'old', refresh_token: 'r2', expires_in: refresh ? 3600 : 0, user: { id: 'u1' } }));
       }
-      res.end(url.includes('/object/list/') ? '[{"name":"stale.pdf"}]' : '[]');
+      if (url.includes('/object/list/')) return res.end('[{"name":"stale.pdf"}]');
+      if (req.method === 'GET' && url.startsWith('/rest/v1/offerstar_jobs')) {
+        // What other members shared: one new open job, one closed, and one this laptop already has.
+        const later = new Date(Date.now() + 60_000).toISOString();
+        return res.end(JSON.stringify([
+          { source: 'greenhouse', source_id: '77', company: 'Razorpay', title: 'Backend Engineer', location: 'Bengaluru', url: 'https://jobs.example.com/77', description: 'Node.js and PostgreSQL', status: 'open', last_seen_at: later },
+          { source: 'greenhouse', source_id: '78', company: 'Razorpay', title: 'Old role', location: null, url: null, description: null, status: 'closed', last_seen_at: later },
+          { source: 'x', source_id: '1', company: 'A', title: 'Engineer', location: null, url: null, description: null, status: 'open', last_seen_at: later },
+        ]));
+      }
+      res.end('[]');
     });
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
@@ -56,16 +66,29 @@ test('signs in, refreshes, and uploads jobs and resumes as that user', async () 
     db.prepare("INSERT INTO applications (job_id, stage, channel, folder, check_ok) VALUES (1, 'drafted', 'x', ?, 1)").run(folder);
     db.close();
 
-    assert.deepEqual(await syncBoard(paths), { jobs: 1, resumes: 1 });
+    assert.deepEqual(await syncBoard(paths), { jobs: 1, resumes: 1, pulled: 1 });
     assert.equal((await loadSession(paths)).accessToken, 'new');
 
-    const upsert = seen.find((r) => r.url.startsWith('/rest/') && r.method === 'POST')!;
-    const [row] = JSON.parse(upsert.body);
-    assert.equal(upsert.auth, 'Bearer new');
-    assert.equal(row.user_id, 'u1');
-    assert.equal(row.url, null);
-    assert.match(row.resume_path, /^u1\/[0-9a-f]{24}\.pdf$/);
-    assert.ok(!upsert.body.includes(folder), 'local paths are not sent');
+    // The posting is shared, with nothing about the user in it.
+    const shared = seen.find((r) => r.url.startsWith('/rest/v1/offerstar_jobs?on_conflict=source,source_id') && r.method === 'POST')!;
+    const [job] = JSON.parse(shared.body);
+    assert.equal(shared.auth, 'Bearer new');
+    assert.equal(job.url, null);
+    for (const key of ['user_id', 'score', 'stage', 'resume_path', 'gaps']) assert.ok(!(key in job), `${key} is not shared`);
+
+    // The score, stage and resume go to the user's own row.
+    const own = seen.find((r) => r.url.startsWith('/rest/v1/offerstar_matches?on_conflict=user_id,source,source_id'))!;
+    const [match] = JSON.parse(own.body);
+    assert.equal(match.user_id, 'u1');
+    assert.equal(match.stage, 'drafted');
+    assert.match(match.resume_path, /^u1\/[0-9a-f]{24}\.pdf$/);
+    for (const r of seen) assert.ok(!r.body.includes(folder), 'local paths are not sent');
+
+    // Another member's open job is now on this laptop, ready to score.
+    const local = openDb(paths.db);
+    const pulled = local.prepare("SELECT company_name, title, url, status FROM jobs WHERE source = 'greenhouse'").all();
+    local.close();
+    assert.deepEqual(pulled.map((j) => ({ ...j })), [{ company_name: 'Razorpay', title: 'Backend Engineer', url: 'https://jobs.example.com/77', status: 'open' }]);
     assert.match(seen.find((r) => r.method === 'DELETE')!.body, /u1\/stale\.pdf/);
   } finally {
     server.closeAllConnections();
