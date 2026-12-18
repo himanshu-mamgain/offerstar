@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Readable } from 'node:stream';
@@ -15,11 +16,12 @@ import { DraftSchema } from './apply/draft.ts';
 import { applicationStatus, insights, rateJob, recordOutcome, STAGES, type Stage } from './track/tracker.ts';
 import { closedApplications, markNoReplies } from './track/track.ts';
 import { addonDir, bridgeRunner, isInstalled, setupNaukri, writeEnv } from './naukri/addon.ts';
-import { approveVariants, naukriSearch, recordSignal, refreshProfile, setVariants, syncHistory, variantInsights, VariantsSchema, type SignalKind, type Variants } from './naukri/naukri.ts';
+import { approveVariants, naukriApply, naukriSearch, recordSignal, refreshProfile, setVariants, syncHistory, variantInsights, VariantsSchema, type SignalKind, type Variants } from './naukri/naukri.ts';
 import { linkedinAdd, linkedinSearch } from './linkedin/linkedin.ts';
 import { addonDir as instahyreDir, isInstalled as instahyreInstalled, loginInteractive, openSession, PLAYWRIGHT_VERSION, SessionError, setupInstahyre, type Transport } from './instahyre/addon.ts';
 import { API as INSTAHYRE_API, instahyreApply, instahyreSearch, listItems, shapeOf } from './instahyre/instahyre.ts';
 import { installSchedule, removeSchedule } from './schedule.ts';
+import { newKey, packToFile, unpackFile } from './runner.ts';
 import { approveProposals, describe, MIN_GROUP, numbersMarkdown, prepList, progress, propose, readLearned, saveProposals, startAngleTest, writeLearnings, type Proposal } from './learn/learn.ts';
 import { loadConfig, updateConfig } from './config.ts';
 import { openDb } from './db.ts';
@@ -888,6 +890,31 @@ naukri
   });
 
 naukri
+  .command('apply')
+  .description('Apply to your best Naukri matches, up to naukri.dailyLimit a day; lists them only, unless --yes')
+  .option('--yes', 'really apply on Naukri')
+  .option('--scheduled', 'from the daily run: apply only if naukri.autoApply is on, and skip quietly when the add-on is off')
+  .option('--json', 'print machine-readable output')
+  .action(async (opts: { yes?: boolean; scheduled?: boolean; json?: boolean }) => {
+    const paths = resolvePaths();
+    const [config, profile] = await Promise.all([loadConfig(paths.config), loadProfile(paths.profile)]);
+    if (opts.scheduled) {
+      if (!config.naukri.enabled || !isInstalled(paths)) return;
+      opts.yes = config.naukri.autoApply;
+    }
+    const db = openDb(paths.db);
+    try {
+      const r = await naukriApply(db, config, profile, opts.yes ? bridgeRunner(paths) : undefined, { apply: !!opts.yes });
+      if (opts.json) return console.log(JSON.stringify(r));
+      for (const p of r.picks) console.log(`${p.outcome}: [${p.score}] ${p.title}, ${p.company}  (job ${p.jobId})${p.detail ? ` ${p.detail}` : ''}`);
+      if (!opts.yes) console.log(r.picks.length ? '\nRun offerstar naukri apply --yes to apply to these.' : `Nothing at or above ${config.naukri.minScore} that is not applied to yet.`);
+      else console.log(`Applied to ${r.picks.filter((p) => p.outcome === 'applied').length}; ${r.remainingToday} left for today. Jobs with screening questions or a company-site apply are left for you.`);
+    } finally {
+      db.close();
+    }
+  });
+
+naukri
   .command('signal <kind>')
   .description('Record a recruiter reaching you through Naukri: call, view or message')
   .option('--note <text>', 'who, or what about')
@@ -1111,6 +1138,58 @@ board
   .action(async () => {
     await boardLogout(resolvePaths());
     console.log('Signed out.');
+  });
+
+const runner = program.command('runner').description("Run the daily search, refresh and apply on GitHub Actions, from a private repo of your own (see templates/runner)");
+
+const runnerKey = () => {
+  const key = process.env.OFFERSTAR_RUNNER_KEY;
+  if (!key) throw new Error('set OFFERSTAR_RUNNER_KEY (the key runner export printed)');
+  return key;
+};
+
+runner
+  .command('export')
+  .description('On your laptop: pack your Offerstar folder, with a dashboard sign-in of its own, into an encrypted file for the runner repo')
+  .option('--out <file>', 'where to write it', 'offerstar-home.enc')
+  .option('--no-board', 'leave the dashboard out')
+  .action(async (opts: { out: string; board: boolean }) => {
+    const paths = resolvePaths();
+    const overrides: Record<string, Buffer> = {};
+    if (opts.board && existsSync(paths.board)) {
+      // The runner gets its own sign-in: sharing this laptop's would break both,
+      // because each refresh replaces the token.
+      const { url, key } = JSON.parse(await readFile(paths.board, 'utf8')) as { url: string; key: string };
+      const temp = resolvePaths(join(tmpdir(), `offerstar-runner-${process.pid}`));
+      await mkdir(temp.home, { recursive: true });
+      console.log('Sign in to the dashboard once more, for the runner (a separate session from this laptop).');
+      await boardLogin(temp, url, key);
+      overrides['board.json'] = await readFile(temp.board);
+      await rm(temp.home, { recursive: true, force: true });
+    }
+    const fresh = !process.env.OFFERSTAR_RUNNER_KEY;
+    const key = process.env.OFFERSTAR_RUNNER_KEY ?? newKey();
+    await packToFile(paths, key, opts.out, overrides);
+    console.log(`Wrote ${opts.out}. Commit it to your runner repo as state/offerstar-home.enc.`);
+    if (fresh) {
+      console.log(`\nNew runner key (shown once; set it as the repo secret OFFERSTAR_RUNNER_KEY, and keep it to export again):\n${key}`);
+    }
+  });
+
+runner
+  .command('pack <file>')
+  .description('On the runner: pack the Offerstar folder back into the encrypted file (key from OFFERSTAR_RUNNER_KEY)')
+  .action(async (file: string) => {
+    await packToFile(resolvePaths(), runnerKey(), file);
+    console.log(`Packed into ${file}.`);
+  });
+
+runner
+  .command('unpack <file>')
+  .description('On the runner: open the encrypted file into the Offerstar folder (key from OFFERSTAR_RUNNER_KEY)')
+  .action(async (file: string) => {
+    const n = await unpackFile(resolvePaths(), runnerKey(), file);
+    console.log(`Unpacked ${n} files.`);
   });
 
 try {

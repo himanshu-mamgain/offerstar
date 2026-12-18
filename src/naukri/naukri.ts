@@ -6,6 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { auditCited } from '../apply/draft.ts';
 import type { Config } from '../config.ts';
+import { profileSkills, scoreJob, type JobRow } from '../jobs/score.ts';
 import { storeJobs, type StoreResult } from '../jobs/store.ts';
 import type { Paths } from '../paths.ts';
 import type { Profile } from '../profile.ts';
@@ -228,4 +229,100 @@ export function variantInsights(db: DatabaseSync, now = Date.now()): VariantStat
   });
 
   return [...stats.values()].map((s) => ({ ...s, daysLive: Math.round(s.daysLive * 10) / 10, callsPerWeek: s.daysLive > 0 ? Math.round((s.calls / s.daysLive) * 7 * 10) / 10 : 0 }));
+}
+
+// Applying on Naukri: strong matches only, a few a day, never jobs that apply
+// on the company's own site or ask screening questions (those need the user).
+
+export interface NaukriPick {
+  jobId: number;
+  sourceId: string;
+  title: string;
+  company: string;
+  score: number;
+  outcome: 'would apply' | 'applied' | 'external' | 'questionnaire' | 'failed';
+  detail?: string;
+}
+
+function startOfDay(now: number): string {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  return d.toISOString();
+}
+
+export function naukriAppliedToday(db: DatabaseSync, now = Date.now()): number {
+  return (db.prepare("SELECT count(*) AS n FROM events WHERE kind = 'naukri_apply' AND at >= ?").get(startOfDay(now)) as { n: number }).n;
+}
+
+// The skills stored for a job (from Naukri's tags), sent along with an apply.
+export function naukriTags(skills: string | null): string[] {
+  try {
+    return (JSON.parse(skills ?? '[]') as string[]).filter((x) => typeof x === 'string').slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+export function naukriCandidates(db: DatabaseSync, config: Config, profile: Profile, now = Date.now()) {
+  const skills = profileSkills(profile);
+  const rows = db
+    .prepare(
+      `SELECT j.* FROM jobs j WHERE j.source = 'naukri' AND j.status = 'open'
+         AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id)
+         AND NOT EXISTS (SELECT 1 FROM events e WHERE e.job_id = j.id
+                         AND e.kind IN ('naukri_apply_failed', 'naukri_apply_external', 'naukri_apply_questionnaire'))`,
+    )
+    .all() as unknown as (JobRow & { source_id: string; skills: string | null })[];
+  return rows
+    .map((job) => ({ job, score: scoreJob(job, config, skills, now) }))
+    .filter(({ job, score }) => {
+      if (score.parts.dealBreaker || score.total < config.naukri.minScore) return false;
+      if (job.guard_flags && job.guard_flags !== '[]') return false;
+      return job.experience_min === null || job.experience_min <= config.naukri.maxExperienceMin;
+    })
+    .sort((a, b) => b.score.total - a.score.total);
+}
+
+// Applies to the best matches, up to the daily limit, in one bridge call (one
+// sign-in). Without `apply` it only lists them.
+export async function naukriApply(
+  db: DatabaseSync,
+  config: Config,
+  profile: Profile,
+  run: BridgeRunner | undefined,
+  { apply = false, now = Date.now(), pause }: { apply?: boolean; now?: number; pause?: [number, number] } = {},
+): Promise<{ picks: NaukriPick[]; remainingToday: number }> {
+  const remaining = Math.max(0, config.naukri.dailyLimit - naukriAppliedToday(db, now));
+  const chosen = naukriCandidates(db, config, profile, now).slice(0, remaining);
+  const pick = ({ job, score }: (typeof chosen)[number], outcome: NaukriPick['outcome'], detail?: string): NaukriPick => ({
+    jobId: job.id,
+    sourceId: job.source_id,
+    title: job.title,
+    company: job.company_name,
+    score: score.total,
+    outcome,
+    ...(detail ? { detail } : {}),
+  });
+  if (!apply || chosen.length === 0) return { picks: chosen.map((c) => pick(c, 'would apply')), remainingToday: remaining };
+  if (!run) throw new Error('applying needs the Naukri add-on');
+
+  const [minPause, maxPause] = pause ?? [30, 90];
+  const { results } = (await run('apply', {
+    minPause,
+    maxPause,
+    jobs: chosen.map(({ job }) => ({ jobId: job.source_id, title: job.title, company: job.company_name, tags: naukriTags(job.skills) })),
+  })) as { results: { jobId: string; outcome: 'applied' | 'external' | 'questionnaire' | 'failed'; detail?: string }[] };
+
+  const event = db.prepare('INSERT INTO events (kind, job_id, data) VALUES (?, ?, ?)');
+  const picks: NaukriPick[] = [];
+  for (const r of results) {
+    const c = chosen.find(({ job }) => job.source_id === r.jobId);
+    if (!c) continue;
+    if (r.outcome === 'applied') {
+      recordOutcome(db, c.job.id, { stage: 'applied' });
+      event.run('naukri_apply', c.job.id, JSON.stringify({ score: c.score.total, matched: c.score.matched, gaps: c.score.gaps }));
+    } else event.run(`naukri_apply_${r.outcome}`, c.job.id, JSON.stringify({ detail: r.detail ?? null }));
+    picks.push(pick(c, r.outcome, r.detail));
+  }
+  return { picks, remainingToday: remaining - picks.filter((p) => p.outcome === 'applied').length };
 }

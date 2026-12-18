@@ -118,12 +118,20 @@ npm run offerstar -- naukri login              # in your own terminal; the passw
 npm run offerstar -- naukri variants set <file>   # 2-3 truthful profile wordings from /offerstar:pack naukri
 npm run offerstar -- naukri variants approve   # you approve them once; any edit needs approval again
 npm run offerstar -- naukri refresh            # rotates to the next approved variant, at most every 3 days
+npm run offerstar -- naukri apply              # lists the strong matches it would apply to
+npm run offerstar -- naukri apply --yes        # applies to them, up to naukri.dailyLimit a day
 npm run offerstar -- naukri signal call        # a recruiter called through Naukri
 npm run offerstar -- naukri insights           # recruiter calls and views per variant, per week live
 npm run offerstar -- doctor                 # checks the install and the Offerstar folder
 npm run typecheck
 npm test
 ```
+
+Applying on its own happens only with `naukri.autoApply: true` in `config.yaml`; then the daily run applies to Naukri jobs that score `naukri.minScore` (default 75) or more, have no deal-breaker or posting-guard flag and ask for no more than `naukri.maxExperienceMin` years (default 5), best first, up to `naukri.dailyLimit` (default 15) a day, with one sign-in and 30-90 seconds between them. Jobs that apply on the company's own site or ask screening questions are left for you. Two failures in a row stop the run.
+
+### Running it on GitHub Actions (optional)
+
+To run Naukri search, the profile refresh and auto-apply three times a day without your laptop, make a **private** repository from [`templates/runner`](templates/runner) and follow its README. `offerstar runner export` packs your Offerstar folder into one encrypted file for it, with a dashboard sign-in of its own; the key goes into the repository's secrets. Instahyre needs your signed-in Chrome, so it stays on your laptop.
 
 ### Instahyre add-on (optional)
 

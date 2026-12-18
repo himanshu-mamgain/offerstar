@@ -54,9 +54,16 @@ test('signs in, refreshes, and uploads jobs and resumes as that user', async () 
       "INSERT INTO jobs (source, source_id, company_name, title, url, first_seen_at, last_seen_at, fingerprint) VALUES ('x', '1', 'A', 'Engineer', 'javascript:alert(1)', ?, ?, 'f')",
     ).run(now, now);
     db.prepare("INSERT INTO applications (job_id, stage, channel, folder, check_ok) VALUES (1, 'drafted', 'x', ?, 1)").run(folder);
+    // A job with no stage and no resume here (as on the scheduled runner).
+    db.prepare(
+      "INSERT INTO jobs (source, source_id, company_name, title, url, first_seen_at, last_seen_at, fingerprint) VALUES ('x', '2', 'B', 'Engineer', 'https://b.example/2', ?, ?, 'g')",
+    ).run(now, now);
     db.close();
 
-    assert.deepEqual(await syncBoard(paths), { jobs: 1, resumes: 1 });
+    assert.deepEqual(await syncBoard(paths), { jobs: 2, resumes: 1 });
+    // Its empty stage and resume are left out, so they never wipe another device's.
+    const bare = seen.filter((r) => r.url.startsWith('/rest/') && r.method === 'POST').map((r) => JSON.parse(r.body)).flat().find((r) => r.source_id === '2');
+    assert.ok(bare && !('stage' in bare) && !('resume_path' in bare));
     assert.equal((await loadSession(paths)).accessToken, 'new');
 
     const upsert = seen.find((r) => r.url.startsWith('/rest/') && r.method === 'POST')!;
