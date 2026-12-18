@@ -9,14 +9,14 @@ const TASK = 'Offerstar daily';
 const LABEL = 'com.offerstar.daily';
 const CRON_MARK = '# offerstar-daily';
 
-// The daily run: scan and track every morning; the Naukri refresh decides
-// for itself whether it is due, and the Instahyre step applies only when
-// instahyre.autoApply is on. Then the day's jobs are scored and, if this
-// laptop is signed in to a dashboard, sent to it. Output goes to logs/daily.log.
+// The daily run, at each scheduled time: scan (which scores the jobs and posts
+// them to the dashboard when this laptop is signed in), track, the Naukri
+// refresh (it decides for itself whether it is due), applying where it is
+// turned on, and a last sync so the dashboard shows what was applied to.
+// Output goes to logs/daily.log.
 export function dailyScript(paths: Paths, platform = process.platform, self = selfCommand()): { file: string; text: string } {
   const log = join(paths.logs, 'daily.log');
-  // Scoring (plan) before the board sync, so the day's jobs reach the dashboard with scores.
-  const steps = ['scan', 'track', 'naukri refresh --scheduled', 'naukri apply --scheduled', 'instahyre apply --scheduled', 'plan --limit 10', 'board sync --scheduled'];
+  const steps = ['scan', 'track', 'naukri refresh --scheduled', 'naukri apply --scheduled', 'instahyre apply --scheduled', 'board sync --scheduled'];
   if (platform === 'win32') {
     const cmd = self.map((p) => `"${p}"`).join(' ');
     return {
@@ -38,20 +38,30 @@ function run(command: string, args: string[], input?: string) {
   return result.stdout;
 }
 
-export async function installSchedule(paths: Paths, time: string): Promise<string> {
+const clock = (time: string) => {
   const [hour = '8', minute = '30'] = time.split(':');
+  return { hour: Number(hour), minute: Number(minute), hhmm: `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}` };
+};
+const MAX_TASKS = 6;
+
+export async function installSchedule(paths: Paths, times: string | string[]): Promise<string> {
+  const list = (Array.isArray(times) ? times : [times]).map(clock);
+  const when = list.map((t) => t.hhmm).join(', ');
   const script = dailyScript(paths);
   await mkdir(paths.bin, { recursive: true });
   await mkdir(paths.logs, { recursive: true });
   await writeFile(script.file, script.text, { mode: 0o700 });
 
   if (process.platform === 'win32') {
-    run('schtasks', ['/Create', '/F', '/SC', 'DAILY', '/TN', TASK, '/TR', `"${script.file}"`, '/ST', `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`]);
-    return `Task Scheduler task "${TASK}" runs every day at ${time}`;
+    // One task per time: schtasks can't give a task several daily triggers.
+    for (let i = 0; i <= MAX_TASKS; i++) spawnSync('schtasks', ['/Delete', '/F', '/TN', i ? `${TASK} ${i}` : TASK], { windowsHide: true });
+    list.forEach((t, i) => run('schtasks', ['/Create', '/F', '/SC', 'DAILY', '/TN', `${TASK} ${i + 1}`, '/TR', `"${script.file}"`, '/ST', t.hhmm]));
+    return `Task Scheduler runs "${TASK}" every day at ${when}`;
   }
   if (process.platform === 'darwin') {
     const plist = join(homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`);
     await mkdir(join(homedir(), 'Library', 'LaunchAgents'), { recursive: true });
+    const intervals = list.map((t) => `<dict><key>Hour</key><integer>${t.hour}</integer><key>Minute</key><integer>${t.minute}</integer></dict>`).join('');
     await writeFile(
       plist,
       `<?xml version="1.0" encoding="UTF-8"?>
@@ -59,23 +69,23 @@ export async function installSchedule(paths: Paths, time: string): Promise<strin
 <plist version="1.0"><dict>
   <key>Label</key><string>${LABEL}</string>
   <key>ProgramArguments</key><array><string>/bin/sh</string><string>${script.file}</string></array>
-  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>${Number(hour)}</integer><key>Minute</key><integer>${Number(minute)}</integer></dict>
+  <key>StartCalendarInterval</key><array>${intervals}</array>
 </dict></plist>
 `,
     );
     spawnSync('launchctl', ['unload', plist]);
     run('launchctl', ['load', plist]);
-    return `launchd job ${LABEL} runs every day at ${time}`;
+    return `launchd job ${LABEL} runs every day at ${when}`;
   }
   const existing = spawnSync('crontab', ['-l'], { encoding: 'utf8' }).stdout ?? '';
   const kept = existing.split('\n').filter((l) => l.trim() && !l.includes(CRON_MARK));
-  run('crontab', ['-'], [...kept, `${Number(minute)} ${Number(hour)} * * * /bin/sh '${script.file}' ${CRON_MARK}`, ''].join('\n'));
-  return `cron runs it every day at ${time}`;
+  run('crontab', ['-'], [...kept, ...list.map((t) => `${t.minute} ${t.hour} * * * /bin/sh '${script.file}' ${CRON_MARK}`), ''].join('\n'));
+  return `cron runs it every day at ${when}`;
 }
 
 export async function removeSchedule(paths: Paths): Promise<void> {
   if (process.platform === 'win32') {
-    spawnSync('schtasks', ['/Delete', '/F', '/TN', TASK], { windowsHide: true });
+    for (let i = 0; i <= MAX_TASKS; i++) spawnSync('schtasks', ['/Delete', '/F', '/TN', i ? `${TASK} ${i}` : TASK], { windowsHide: true });
   } else if (process.platform === 'darwin') {
     const plist = join(homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`);
     spawnSync('launchctl', ['unload', plist]);

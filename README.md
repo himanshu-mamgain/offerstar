@@ -72,6 +72,8 @@ offerstar board sync
 
 The login is saved in `board.json` in your Offerstar folder. Each user can read and write only their own rows. No secret key is used.
 
+Once signed in, every `offerstar scan` scores its jobs and posts them to the dashboard by itself (`--no-board` skips that), so the daily run from `offerstar schedule` fills the board at each scheduled time. `board sync` is still there for uploading tailored resumes right after you make them.
+
 ## Development
 
 Needs Node 22.18 or newer, which runs the TypeScript sources directly. `npm link` puts this checkout's `offerstar` on your PATH.
@@ -87,7 +89,7 @@ npm run offerstar -- import pypi|maven|appstore|cocoapods|docker|credly ...   # 
 npm run offerstar -- resume build           # renders a PDF from your evidence blocks
 npm run offerstar -- check <pdf>            # round-trip parse test, as an ATS would read it
 npm run offerstar -- companies add <name or careers URL>   # finds its Greenhouse, Lever or Ashby board
-npm run offerstar -- scan                   # fetches, cleans and dedupes jobs from every tracked company
+npm run offerstar -- scan                   # fetches, cleans and dedupes jobs, then scores and posts them to your dashboard
 npm run offerstar -- linkedin search         # optional LinkedIn search; see below
 npm run offerstar -- paste --title "..." --company "..." < posting.txt   # a posting copied from anywhere
 npm run offerstar -- plan                   # scores open jobs against your profile; prints the shortlist
@@ -99,7 +101,8 @@ npm run offerstar -- outcome <id> interview --round "technical 1" --question "..
 npm run offerstar -- rate <id> good|bad
 npm run offerstar -- insights               # call rates by channel, role match, resume variant, with ranges
 npm run offerstar -- track                  # marks 21-day silences as no reply, syncs Naukri statuses
-npm run offerstar -- schedule               # every morning: scan, track, Naukri refresh, Instahyre applying, then scores and the dashboard sync
+npm run offerstar -- schedule               # at schedule.times (11:00, 15:00, 17:45): scan and post, track, Naukri refresh, applying
+npm run offerstar -- schedule --time 11:00,15:00,17:45   # or pick the times here
 npm run offerstar -- learn propose          # what your results say; updates learnings.md
 npm run offerstar -- learn approve          # adopt the proposals you agree with (at a terminal)
 npm run offerstar -- learn angles backend payments   # compare two truthful resume angles

@@ -275,9 +275,10 @@ companies
 
 program
   .command('scan')
-  .description('Fetch new jobs from every tracked company, clean them through the posting guard and dedupe them')
+  .description('Fetch new jobs from every tracked company, clean them through the posting guard and dedupe them, then score them and post them to your dashboard')
   .option('--json', 'print machine-readable output')
-  .action(async (opts: { json?: boolean }) => {
+  .option('--no-board', "don't post to the dashboard this time")
+  .action(async (opts: { json?: boolean; board: boolean }) => {
     const paths = resolvePaths();
     const config = await loadConfig(paths.config);
     const db = openDb(paths.db);
@@ -333,9 +334,25 @@ program
     } finally {
       db.close();
     }
-    if (opts.json) console.log(JSON.stringify(results));
-    else if (results.length === 0) console.log('No companies to scan. Add one with: offerstar companies add <name or careers URL>');
+    if (!opts.json && results.length === 0) console.log('No companies to scan. Add one with: offerstar companies add <name or careers URL>');
+    // Every scan posts what it found, scored, to the dashboard, when this laptop
+    // is signed in to one. A dashboard problem never fails the scan.
+    const board = opts.board && existsSync(paths.board) ? await postToBoard(paths, config).catch((err: Error) => ({ error: err.message })) : undefined;
+    if (board && !opts.json) console.log('error' in board ? `Dashboard: not posted, ${board.error}` : `Dashboard: posted ${board.jobs} jobs${board.resumes ? ` and ${board.resumes} tailored resumes` : ''}.`);
+    if (opts.json) console.log(JSON.stringify(board ? [...results, { company: 'Dashboard', ...board }] : results));
   });
+
+// Scores every open job (so the dashboard shows today's scores), then syncs.
+async function postToBoard(paths: ReturnType<typeof resolvePaths>, config: Awaited<ReturnType<typeof loadConfig>>) {
+  const profile = await loadProfile(paths.profile);
+  const db = openDb(paths.db);
+  try {
+    planShortlist(db, config, profile, { limit: 1, learned: await readLearned(paths) });
+  } finally {
+    db.close();
+  }
+  return syncBoard(paths);
+}
 
 program
   .command('paste [file]')
@@ -968,8 +985,8 @@ program
 
 program
   .command('schedule')
-  .description("Run scan, track, the Naukri refresh and Instahyre applying every morning with this laptop's scheduler")
-  .option('--time <HH:MM>', 'when to run (default: schedule.morning in config.yaml)')
+  .description("Run the daily run (scan and post to the dashboard, track, the Naukri refresh, applying) with this laptop's scheduler")
+  .option('--time <HH:MM,...>', 'when to run, one time or several separated by commas (default: schedule.times, or schedule.morning, in config.yaml)')
   .option('--remove', 'remove the daily run')
   .action(async (opts: { time?: string; remove?: boolean }) => {
     const paths = resolvePaths();
@@ -977,9 +994,10 @@ program
       await removeSchedule(paths);
       return console.log('Removed the daily run.');
     }
-    const time = opts.time ?? (await loadConfig(paths.config)).schedule.morning;
-    if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('time must be HH:MM');
-    console.log(`${await installSchedule(paths, time)}. Log: ${join(paths.logs, 'daily.log')}`);
+    const { schedule } = await loadConfig(paths.config);
+    const times = opts.time ? opts.time.split(',').map((t) => t.trim()) : (schedule.times ?? [schedule.morning]);
+    if (!times.length || times.length > 6 || !times.every((t) => /^([01]?\d|2[0-3]):[0-5]\d$/.test(t))) throw new Error('times must be HH:MM, up to six, separated by commas');
+    console.log(`${await installSchedule(paths, times)}. Log: ${join(paths.logs, 'daily.log')}`);
   });
 
 program

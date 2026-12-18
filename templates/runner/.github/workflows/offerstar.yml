@@ -1,5 +1,5 @@
 # Offerstar's daily run on GitHub Actions: Naukri search, profile refresh and
-# capped auto-apply, then scores and the dashboard sync. Keep this repository
+# capped auto-apply, posting every scan's jobs to the dashboard. Keep this repository
 # PRIVATE: the run logs name the jobs you apply to.
 name: Offerstar
 
@@ -52,7 +52,7 @@ jobs:
           offerstar runner unpack state/offerstar-home.enc
           offerstar setup naukri
           status=0
-          for step in "scan" "track" "naukri refresh" "naukri apply --scheduled" "plan --limit 10" "board sync --scheduled"; do
+          for step in "scan" "track" "naukri refresh" "naukri apply --scheduled" "board sync --scheduled"; do
             echo "::group::offerstar $step"
             offerstar $step || { status=1; echo "::warning::offerstar $step failed"; }
             echo "::endgroup::"
