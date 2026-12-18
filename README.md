@@ -99,7 +99,7 @@ npm run offerstar -- outcome <id> interview --round "technical 1" --question "..
 npm run offerstar -- rate <id> good|bad
 npm run offerstar -- insights               # call rates by channel, role match, resume variant, with ranges
 npm run offerstar -- track                  # marks 21-day silences as no reply, syncs Naukri statuses
-npm run offerstar -- schedule               # scan, track, the Naukri refresh and Instahyre applying every morning
+npm run offerstar -- schedule               # every morning: scan, track, Naukri refresh, Instahyre applying, then scores and the dashboard sync
 npm run offerstar -- learn propose          # what your results say; updates learnings.md
 npm run offerstar -- learn approve          # adopt the proposals you agree with (at a terminal)
 npm run offerstar -- learn angles backend payments   # compare two truthful resume angles
