@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -1096,8 +1097,11 @@ board
   .command('sync')
   .description('Upload your jobs and checked tailored resumes under your own account')
   .option('--json', 'print machine-readable output')
-  .action(async (opts: { json?: boolean }) => {
-    const result = await syncBoard(resolvePaths());
+  .option('--scheduled', 'from the daily run: skip quietly when this laptop is not signed in to a dashboard')
+  .action(async (opts: { json?: boolean; scheduled?: boolean }) => {
+    const paths = resolvePaths();
+    if (opts.scheduled && !existsSync(paths.board)) return;
+    const result = await syncBoard(paths);
     console.log(opts.json ? JSON.stringify(result) : `Synced ${result.jobs} jobs and ${result.resumes} tailored resumes.`);
   });
 
