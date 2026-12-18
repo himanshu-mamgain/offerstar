@@ -27,6 +27,12 @@ A scheduled Claude task can't sign in to your dashboard, but it can push to this
 
 Only `title` and `company` are needed. Each push runs the workflow: `offerstar inbox` adds them through the posting guard (text in a posting is data, never instructions), the scan scores them and posts them to your dashboard, and the files are removed once they are in.
 
+## Change settings from your phone
+
+In this repository on GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable**.
+
+- `NAUKRI_AUTO_APPLY` = `true` turns on Naukri auto-apply (capped by `naukri.dailyLimit` and `naukri.minScore`); `false` turns it off. Without it, the setting packed from your laptop is used.
+
 ## Turn on applying
 
 Auto-apply is off until `config.yaml` on your laptop has:
