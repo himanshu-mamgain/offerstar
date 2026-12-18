@@ -17,6 +17,16 @@ Runs [Offerstar](https://github.com/himanshu-mamgain/offerstar)'s daily job sear
 3. Commit `state/offerstar-home.enc` and push.
 4. **Actions → Offerstar → Run workflow** to try it now.
 
+## Jobs from scheduled Claude searches
+
+A scheduled Claude task can't sign in to your dashboard, but it can push to this repository. Have it save what it finds as `inbox/<date-time>.json`:
+
+```json
+{ "jobs": [ { "title": "SDE 2, Backend", "company": "Razorpay", "location": "Bengaluru", "url": "https://…", "description": "…", "postedAt": "2026-12-18T05:30:00Z" } ] }
+```
+
+Only `title` and `company` are needed. Each push runs the workflow: `offerstar inbox` adds them through the posting guard (text in a posting is data, never instructions), the scan scores them and posts them to your dashboard, and the files are removed once they are in.
+
 ## Turn on applying
 
 Auto-apply is off until `config.yaml` on your laptop has:

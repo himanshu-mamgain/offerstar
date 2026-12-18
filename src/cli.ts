@@ -22,6 +22,7 @@ import { addonDir as instahyreDir, isInstalled as instahyreInstalled, loginInter
 import { API as INSTAHYRE_API, instahyreApply, instahyreSearch, listItems, shapeOf } from './instahyre/instahyre.ts';
 import { installSchedule, removeSchedule } from './schedule.ts';
 import { newKey, packToFile, unpackFile } from './runner.ts';
+import { importInbox } from './jobs/inbox.ts';
 import { approveProposals, describe, MIN_GROUP, numbersMarkdown, prepList, progress, propose, readLearned, saveProposals, startAngleTest, writeLearnings, type Proposal } from './learn/learn.ts';
 import { loadConfig, updateConfig } from './config.ts';
 import { openDb } from './db.ts';
@@ -376,6 +377,22 @@ program
     if (opts.json) return console.log(JSON.stringify({ jobId: job?.id ?? null, ...stored, flags }));
     console.log(stored.duplicates ? 'Already known from another source; nothing added.' : `Saved as job ${job?.id}.`);
     for (const f of flags) console.log(`  posting guard: instruction-like line: "${f}"`);
+  });
+
+program
+  .command('inbox <path>')
+  .description('Add jobs from JSON files in a folder (or one file): {"jobs":[{"title","company","location","url","description","postedAt"}]}, cleaned by the posting guard')
+  .option('--json', 'print machine-readable output')
+  .action(async (path: string, opts: { json?: boolean }) => {
+    const db = openDb(resolvePaths().db);
+    try {
+      const r = await importInbox(db, path);
+      if (opts.json) return console.log(JSON.stringify(r));
+      console.log(`Inbox: ${r.files.length} files, ${r.result.added} new, ${r.result.updated} updated, ${r.result.duplicates} duplicates${r.result.flagged ? `, ${r.result.flagged} flagged by the posting guard` : ''}.`);
+      for (const e of r.errors) console.log(`  skipped ${e}`);
+    } finally {
+      db.close();
+    }
   });
 
 program
