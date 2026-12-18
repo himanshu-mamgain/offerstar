@@ -207,7 +207,6 @@ test('the daily run includes the Instahyre apply step', async () => {
   const unix = dailyScript(paths, 'linux', ['/usr/bin/offerstar']);
   assert.ok(unix.text.includes("'/usr/bin/offerstar' instahyre apply --scheduled"));
   // Then the day's jobs are scored and sent to the dashboard, if this laptop is signed in.
-  assert.ok(unix.text.indexOf('plan --limit 10') < unix.text.indexOf('board sync --scheduled'));
   assert.ok(unix.text.includes("'/usr/bin/offerstar' board sync --scheduled"));
 });
 

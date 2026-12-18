@@ -77,7 +77,11 @@ export const ConfigSchema = z.object({
     })
     .default({ enabled: false, locations: [], pagesPerLocation: 2, maxDetailsPerRun: 30, autoApply: false, minScore: 75, dailyLimit: 15, maxExperienceMin: 5, browser: 'chrome', headless: true }),
   schedule: z
-    .object({ morning: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM') })
+    .object({
+      morning: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM').default('08:30'),
+      // Several runs a day; when set, these replace morning.
+      times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')).min(1).max(6).optional(),
+    })
     .default({ morning: '08:30' }),
 });
 
@@ -110,8 +114,10 @@ dealBreakers: []
 resume:
   paper: a4
 
+# When the daily run happens (offerstar schedule). Each run scans, applies
+# where you turned that on, and posts the jobs to your dashboard.
 schedule:
-  morning: "08:30"
+  times: ["11:00", "15:00", "17:45"]
 `;
 
 export async function loadConfig(path: string): Promise<Config> {
