@@ -29,6 +29,9 @@ jobs:
     timeout-minutes: 60
     env:
       OFFERSTAR_RUNNER_KEY: ${{ secrets.OFFERSTAR_RUNNER_KEY }}
+      # Settings you can change from your phone: repository Settings → Secrets and
+      # variables → Actions → Variables. NAUKRI_AUTO_APPLY: true or false.
+      NAUKRI_AUTO_APPLY: ${{ vars.NAUKRI_AUTO_APPLY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -54,6 +57,7 @@ jobs:
           export OFFERSTAR_HOME="$RUNNER_TEMP/offerstar"
           offerstar() { node --disable-warning=ExperimentalWarning offerstar/src/cli.ts "$@"; }
           offerstar runner unpack state/offerstar-home.enc
+          case "$NAUKRI_AUTO_APPLY" in true|false) offerstar config set naukri.autoApply "$NAUKRI_AUTO_APPLY" ;; esac
           offerstar setup naukri
           status=0
           if ls inbox/*.json >/dev/null 2>&1; then offerstar inbox inbox || status=1; fi
