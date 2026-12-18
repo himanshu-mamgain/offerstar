@@ -1,0 +1,71 @@
+# Offerstar's daily run on GitHub Actions: Naukri search, profile refresh and
+# capped auto-apply, then scores and the dashboard sync. Keep this repository
+# PRIVATE: the run logs name the jobs you apply to.
+name: Offerstar
+
+on:
+  schedule:
+    # GitHub runs these in UTC and often a few minutes late.
+    - cron: '23 5 * * *'   # 10:53 in India
+    - cron: '23 9 * * *'   # 14:53
+    - cron: '13 12 * * *'  # 17:43
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One run at a time, so two runs never write the state file at once.
+concurrency:
+  group: offerstar
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OFFERSTAR_RUNNER_KEY: ${{ secrets.OFFERSTAR_RUNNER_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: himanshu-mamgain/offerstar
+          # Set the repository variable OFFERSTAR_REF to pin a tag or commit.
+          ref: ${{ vars.OFFERSTAR_REF || 'main' }}
+          path: offerstar
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install Offerstar
+        run: npm ci --prefix offerstar --no-audit --no-fund
+
+      - name: Run
+        id: run
+        run: |
+          export OFFERSTAR_HOME="$RUNNER_TEMP/offerstar"
+          offerstar() { node --disable-warning=ExperimentalWarning offerstar/src/cli.ts "$@"; }
+          offerstar runner unpack state/offerstar-home.enc
+          offerstar setup naukri
+          status=0
+          for step in "scan" "track" "naukri refresh" "naukri apply --scheduled" "plan --limit 10" "board sync --scheduled"; do
+            echo "::group::offerstar $step"
+            offerstar $step || { status=1; echo "::warning::offerstar $step failed"; }
+            echo "::endgroup::"
+          done
+          offerstar runner pack state/offerstar-home.enc
+          echo "packed=true" >> "$GITHUB_OUTPUT"
+          exit $status
+
+      - name: Save the state
+        if: always() && steps.run.outputs.packed == 'true'
+        run: |
+          git config user.name "offerstar-runner"
+          git config user.email "offerstar-runner@users.noreply.github.com"
+          git add state/offerstar-home.enc
+          git diff --cached --quiet || git commit -m "Offerstar run $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push

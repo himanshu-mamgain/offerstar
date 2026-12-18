@@ -108,7 +108,49 @@ def cmd_history(payload):
     }
 
 
-COMMANDS = {"check": cmd_check, "search": cmd_search, "refresh": cmd_refresh, "history": cmd_history}
+def cmd_apply(payload):
+    """Applies to the given jobs with one sign-in, pausing between them.
+
+    Jobs that apply on the company's own site, or that ask screening
+    questions, are left for the user: answering those needs their own words.
+    Two failures in a row stop the run.
+    """
+    import random
+    import time
+
+    from src.client.job_client import NaukriJobClient
+    from src.models.models import Job
+
+    jc = NaukriJobClient(client())
+    low, high = float(payload.get("minPause", 30)), float(payload.get("maxPause", 90))
+    results, fails = [], 0
+    for i, item in enumerate(payload.get("jobs", [])):
+        if i:
+            time.sleep(random.uniform(low, high))
+        jid = str(item["jobId"])
+        try:
+            if jc.is_external_apply(jid):
+                results.append({"jobId": jid, "outcome": "external"})
+                continue
+            tags = [str(t) for t in item.get("tags", [])]
+            job = Job(job_id=jid, title=item.get("title", ""), company=item.get("company", ""), location="",
+                      experience="", salary="", posted_date="", apply_link="", tags=tags)
+            res = jc.apply_job(job, mandatory_skills=tags[:2], optional_skills=tags[2:], source="search")
+            first = (res.get("jobs") or [{}])[0] if isinstance(res, dict) else {}
+            if first.get("questionnaire"):
+                results.append({"jobId": jid, "outcome": "questionnaire"})
+                continue
+            results.append({"jobId": jid, "outcome": "applied"})
+            fails = 0
+        except Exception as err:
+            results.append({"jobId": jid, "outcome": "failed", "detail": f"{type(err).__name__}: {err}"[:300]})
+            fails += 1
+            if fails >= 2:
+                break
+    return {"results": results}
+
+
+COMMANDS = {"check": cmd_check, "search": cmd_search, "refresh": cmd_refresh, "history": cmd_history, "apply": cmd_apply}
 
 
 def main():

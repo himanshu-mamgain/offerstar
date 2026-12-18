@@ -16,7 +16,7 @@ const CRON_MARK = '# offerstar-daily';
 export function dailyScript(paths: Paths, platform = process.platform, self = selfCommand()): { file: string; text: string } {
   const log = join(paths.logs, 'daily.log');
   // Scoring (plan) before the board sync, so the day's jobs reach the dashboard with scores.
-  const steps = ['scan', 'track', 'naukri refresh --scheduled', 'instahyre apply --scheduled', 'plan --limit 10', 'board sync --scheduled'];
+  const steps = ['scan', 'track', 'naukri refresh --scheduled', 'naukri apply --scheduled', 'instahyre apply --scheduled', 'plan --limit 10', 'board sync --scheduled'];
   if (platform === 'win32') {
     const cmd = self.map((p) => `"${p}"`).join(' ');
     return {

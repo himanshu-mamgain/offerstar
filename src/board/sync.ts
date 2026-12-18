@@ -41,8 +41,19 @@ export async function syncBoard(paths: Paths): Promise<{ jobs: number; resumes: 
     rows.push(pdf ? row : { ...row, resume_path: null });
   }
 
-  for (let i = 0; i < rows.length; i += 500) {
-    const upsert = json(rows.slice(i, i + 500));
+  // An empty stage or resume is left out rather than sent as null, so a second
+  // laptop (or the scheduled runner, which has no tailored resumes) never wipes
+  // what another one uploaded. The API wants the same keys in every row of a
+  // request, so rows go in groups by which of the two they carry.
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const row of rows) {
+    const { stage, resume_path, ...rest } = row as typeof row & { stage: string | null; resume_path: string | null };
+    const out: Record<string, unknown> = { ...rest, ...(stage === null ? {} : { stage }), ...(resume_path === null ? {} : { resume_path }) };
+    const key = `${stage !== null}${resume_path !== null}`;
+    groups.set(key, [...(groups.get(key) ?? []), out]);
+  }
+  for (const group of groups.values()) for (let i = 0; i < group.length; i += 500) {
+    const upsert = json(group.slice(i, i + 500));
     await call('/rest/v1/offerstar_jobs?on_conflict=user_id,source,source_id', {
       ...upsert,
       headers: { ...upsert.headers, prefer: 'resolution=merge-duplicates,return=minimal' },

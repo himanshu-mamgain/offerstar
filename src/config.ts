@@ -34,8 +34,15 @@ export const ConfigSchema = z.object({
         .default([]),
       pagesPerSearch: z.number().int().min(1).max(2).default(1),
       refreshEveryDays: z.number().int().min(2).default(3),
+      // Applying on its own: off unless you turn it on. Only strong matches
+      // that apply on Naukri itself with no screening questions, a few a day.
+      autoApply: z.boolean().default(false),
+      minScore: z.number().int().min(50).max(100).default(75),
+      dailyLimit: z.number().int().min(1).max(30).default(15),
+      // Jobs whose minimum experience is above this are never applied to.
+      maxExperienceMin: z.number().nonnegative().default(5),
     })
-    .default({ enabled: false, searches: [], pagesPerSearch: 1, refreshEveryDays: 3 }),
+    .default({ enabled: false, searches: [], pagesPerSearch: 1, refreshEveryDays: 3, autoApply: false, minScore: 75, dailyLimit: 15, maxExperienceMin: 5 }),
   // The optional LinkedIn search. It reads LinkedIn's public job pages
   // without signing in. Low volume by design, from this laptop only.
   linkedin: z
