@@ -10,6 +10,10 @@ on:
     - cron: '23 9 * * *'   # 14:53
     - cron: '13 12 * * *'  # 17:43
   workflow_dispatch:
+  # Jobs a scheduled Claude search saves into inbox/ are posted right away.
+  push:
+    branches: [main]
+    paths: ['inbox/**']
 
 permissions:
   contents: write
@@ -52,6 +56,7 @@ jobs:
           offerstar runner unpack state/offerstar-home.enc
           offerstar setup naukri
           status=0
+          if ls inbox/*.json >/dev/null 2>&1; then offerstar inbox inbox || status=1; fi
           for step in "scan" "track" "naukri refresh" "naukri apply --scheduled" "board sync --scheduled"; do
             echo "::group::offerstar $step"
             offerstar $step || { status=1; echo "::warning::offerstar $step failed"; }
@@ -67,5 +72,9 @@ jobs:
           git config user.name "offerstar-runner"
           git config user.email "offerstar-runner@users.noreply.github.com"
           git add state/offerstar-home.enc
+          # The inbox files are in the database now.
+          git rm -q --ignore-unmatch inbox/*.json
           git diff --cached --quiet || git commit -m "Offerstar run $(date -u +%Y-%m-%dT%H:%MZ)"
+          # A search may have saved more jobs while this ran.
+          git pull --rebase -q
           git push
