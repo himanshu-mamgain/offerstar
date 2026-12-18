@@ -16,6 +16,8 @@ import { closedApplications, markNoReplies } from './track/track.ts';
 import { addonDir, bridgeRunner, isInstalled, setupNaukri, writeEnv } from './naukri/addon.ts';
 import { approveVariants, naukriSearch, recordSignal, refreshProfile, setVariants, syncHistory, variantInsights, VariantsSchema, type SignalKind, type Variants } from './naukri/naukri.ts';
 import { linkedinAdd, linkedinSearch } from './linkedin/linkedin.ts';
+import { addonDir as instahyreDir, isInstalled as instahyreInstalled, loginInteractive, openSession, PLAYWRIGHT_VERSION, SessionError, setupInstahyre, type Transport } from './instahyre/addon.ts';
+import { API as INSTAHYRE_API, instahyreApply, instahyreSearch, listItems, shapeOf } from './instahyre/instahyre.ts';
 import { installSchedule, removeSchedule } from './schedule.ts';
 import { approveProposals, describe, MIN_GROUP, numbersMarkdown, prepList, progress, propose, readLearned, saveProposals, startAngleTest, writeLearnings, type Proposal } from './learn/learn.ts';
 import { loadConfig, updateConfig } from './config.ts';
@@ -286,6 +288,16 @@ program
         } catch (err) {
           results.push({ company: 'Naukri', error: (err as Error).message });
           if (!opts.json) console.log(`Naukri: failed, ${(err as Error).message}`);
+        }
+      }
+      if (config.instahyre.enabled && instahyreInstalled(paths)) {
+        try {
+          const r = await withInstahyre((t) => instahyreSearch(db, config, t));
+          results.push({ company: 'Instahyre', ...r });
+          if (!opts.json) console.log(`Instahyre: ${r.added} new, ${r.updated} updated, ${r.duplicates} duplicates`);
+        } catch (err) {
+          results.push({ company: 'Instahyre', error: (err as Error).message });
+          if (!opts.json) console.log(`Instahyre: failed, ${(err as Error).message}`);
         }
       }
       if (config.linkedin.enabled) {
@@ -573,9 +585,19 @@ program
     }
   });
 
-program
-  .command('setup')
-  .description('Install an optional add-on')
+const setup = program.command('setup').description('Install an optional add-on');
+
+setup
+  .command('instahyre')
+  .description(`Install the Instahyre add-on: playwright-core ${PLAYWRIGHT_VERSION}, driving the Chrome already on this laptop`)
+  .action(async () => {
+    const paths = resolvePaths();
+    await setupInstahyre(paths, (line) => console.log(line));
+    console.log(`\nInstalled in ${instahyreDir(paths).dir}.\nNext, in your own terminal: offerstar instahyre login`);
+    console.log("Instahyre's terms may forbid automated use; this runs on your own account, at low volume, from this laptop.");
+  });
+
+setup
   .command('naukri')
   .description('Install the Naukri add-on: NopeRi, downloaded from GitHub into its own Python environment with uv')
   .action(async () => {
@@ -672,6 +694,136 @@ linkedin
     } finally {
       db.close();
     }
+  });
+
+const instahyre = program.command('instahyre').description('The optional Instahyre add-on: your matching jobs, and marking strong matches Interested');
+
+// Opens the signed-in browser for one command and always closes it.
+async function withInstahyre<T>(fn: (t: Transport) => Promise<T>, opts: { headless?: boolean } = {}): Promise<T> {
+  const paths = resolvePaths();
+  const t = await openSession(paths, await loadConfig(paths.config), opts);
+  try {
+    return await fn(t);
+  } finally {
+    await t.close();
+  }
+}
+
+instahyre
+  .command('login')
+  .description('Open Chrome on the Instahyre sign-in page and wait while you sign in yourself (needs you at this laptop)')
+  .action(async () => {
+    const paths = resolvePaths();
+    const config = await loadConfig(paths.config);
+    console.log('Sign in to Instahyre in the window that opens. Offerstar waits up to five minutes and never sees your password.');
+    await loginInteractive(paths, config);
+    await withInstahyre(async (t) => {
+      const r = await t.get(INSTAHYRE_API.navbarCount);
+      if (r.status !== 200) throw new Error(`signed in, but Instahyre answered ${r.status} to the check`);
+    });
+    await updateConfig(paths.config, [[['instahyre', 'enabled'], true]]);
+    console.log(`Signed in. The browser profile is in ${instahyreDir(paths).profile}; keep it private. The add-on is now enabled; scan and the daily run include it.`);
+  });
+
+instahyre
+  .command('search')
+  .description('Fetch your matching Instahyre jobs now and store them (scan and the daily run also do this when enabled)')
+  .option('--json', 'print machine-readable output')
+  .option('--show', 'run with a visible browser window')
+  .action(async (opts: { json?: boolean; show?: boolean }) => {
+    const paths = resolvePaths();
+    const config = await loadConfig(paths.config);
+    const db = openDb(paths.db);
+    try {
+      const r = await withInstahyre((t) => instahyreSearch(db, config, t, { log: (l) => !opts.json && console.log(l) }), { headless: opts.show ? false : undefined });
+      if (opts.json) return console.log(JSON.stringify(r));
+      console.log(`Instahyre: ${r.found} found, ${r.added} new, ${r.updated} updated, ${r.duplicates} duplicates${r.flagged ? `, ${r.flagged} flagged by the posting guard` : ''}.`);
+      if (r.skipped) console.log(`${r.skipped} more are left for the next run (instahyre.maxDetailsPerRun).`);
+    } finally {
+      db.close();
+    }
+  });
+
+instahyre
+  .command('apply')
+  .description('Mark your best Instahyre matches Interested, up to instahyre.dailyLimit a day; lists them only, unless --yes')
+  .option('--yes', 'really mark them Interested on Instahyre')
+  .option('--scheduled', 'from the daily run: apply only if instahyre.autoApply is on, and skip quietly when the add-on is off')
+  .option('--json', 'print machine-readable output')
+  .action(async (opts: { yes?: boolean; scheduled?: boolean; json?: boolean }) => {
+    const paths = resolvePaths();
+    const [config, profile] = await Promise.all([loadConfig(paths.config), loadProfile(paths.profile)]);
+    if (opts.scheduled) {
+      if (!config.instahyre.enabled || !instahyreInstalled(paths)) return;
+      opts.yes = config.instahyre.autoApply;
+    }
+    const db = openDb(paths.db);
+    try {
+      const log = (l: string) => !opts.json && console.log(l);
+      const r = opts.yes
+        ? await withInstahyre((t) => instahyreApply(db, config, profile, t, { apply: true, log }))
+        : await instahyreApply(db, config, profile, undefined, { apply: false });
+      if (opts.json) return console.log(JSON.stringify(r));
+      if (!opts.yes) {
+        for (const p of r.picks) console.log(`would apply: [${p.score}] ${p.title}, ${p.company}  (job ${p.jobId})`);
+        console.log(r.picks.length ? `\nRun offerstar instahyre apply --yes to mark these Interested.` : `Nothing at or above ${config.instahyre.minScore} that is not applied to yet.`);
+      } else console.log(`Applied to ${r.picks.filter((p) => p.outcome === 'applied').length}; ${r.remainingToday} left for today.`);
+    } finally {
+      db.close();
+    }
+  });
+
+instahyre
+  .command('run')
+  .description('Search, then apply if instahyre.autoApply is on: what the daily run does')
+  .option('--scheduled', 'from the daily run: skip quietly when the add-on is off')
+  .action(async (opts: { scheduled?: boolean }) => {
+    const paths = resolvePaths();
+    const [config, profile] = await Promise.all([loadConfig(paths.config), loadProfile(paths.profile)]);
+    if (!config.instahyre.enabled || !instahyreInstalled(paths)) {
+      if (opts.scheduled) return;
+      throw new Error('the Instahyre add-on is off; run offerstar setup instahyre, then offerstar instahyre login');
+    }
+    const db = openDb(paths.db);
+    try {
+      await withInstahyre(async (t) => {
+        const s = await instahyreSearch(db, config, t, { log: console.log });
+        console.log(`Instahyre: ${s.found} found, ${s.added} new, ${s.updated} updated, ${s.duplicates} duplicates.`);
+        const a = await instahyreApply(db, config, profile, t, { apply: config.instahyre.autoApply, log: console.log });
+        if (!config.instahyre.autoApply) {
+          console.log(`${a.picks.length} strong matches waiting; autoApply is off, so review them with offerstar instahyre apply.`);
+        } else console.log(`Applied to ${a.picks.filter((p) => p.outcome === 'applied').length}; ${a.remainingToday} left for today.`);
+      });
+    } catch (err) {
+      // An expired sign-in is expected now and then; say what to do and stop.
+      if (err instanceof SessionError) {
+        console.log(`Instahyre: ${err.message}`);
+        process.exitCode = 1;
+        return;
+      }
+      throw err;
+    } finally {
+      db.close();
+    }
+  });
+
+instahyre
+  .command('probe')
+  .description("Print the shape (keys and types, no values) of Instahyre's job list and job details, to fix the field mapping")
+  .option('--location <name>', 'location to list', '')
+  .action(async (opts: { location: string }) => {
+    await withInstahyre(async (t) => {
+      const list = await t.get(INSTAHYRE_API.matching, { limit: 5, offset: 0, location: opts.location, interest_facet: 0 });
+      console.log(`job list: ${list.status}`);
+      console.log(JSON.stringify(shapeOf(list.body), null, 2));
+      const item = listItems(list.body)[0];
+      const ids = item ? { job: item.id ?? item.job_id, employer: (item.employer as { id?: unknown } | undefined)?.id ?? item.employer_id } : undefined;
+      if (ids?.employer !== undefined && ids.job !== undefined) {
+        const d = await t.get(INSTAHYRE_API.employer(String(ids.employer)), { jobId: String(ids.job) });
+        console.log(`\njob details: ${d.status}`);
+        console.log(JSON.stringify(shapeOf(d.body), null, 2));
+      } else console.log('\nNo employer id found on the first job; check the job list shape above.');
+    });
   });
 
 const variants = naukri.command('variants').description('The truthful profile wordings a refresh rotates through');
@@ -788,7 +940,7 @@ program
 
 program
   .command('schedule')
-  .description("Run scan, track and the Naukri refresh every morning with this laptop's scheduler")
+  .description("Run scan, track, the Naukri refresh and Instahyre applying every morning with this laptop's scheduler")
   .option('--time <HH:MM>', 'when to run (default: schedule.morning in config.yaml)')
   .option('--remove', 'remove the daily run')
   .action(async (opts: { time?: string; remove?: boolean }) => {

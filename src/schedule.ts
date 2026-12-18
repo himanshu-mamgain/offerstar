@@ -10,10 +10,11 @@ const LABEL = 'com.offerstar.daily';
 const CRON_MARK = '# offerstar-daily';
 
 // The daily run: scan and track every morning; the Naukri refresh decides
-// for itself whether it is due. Output goes to logs/daily.log.
+// for itself whether it is due, and the Instahyre step applies only when
+// instahyre.autoApply is on. Output goes to logs/daily.log.
 export function dailyScript(paths: Paths, platform = process.platform, self = selfCommand()): { file: string; text: string } {
   const log = join(paths.logs, 'daily.log');
-  const steps = ['scan', 'track', 'naukri refresh --scheduled'];
+  const steps = ['scan', 'track', 'naukri refresh --scheduled', 'instahyre apply --scheduled'];
   if (platform === 'win32') {
     const cmd = self.map((p) => `"${p}"`).join(' ');
     return {
